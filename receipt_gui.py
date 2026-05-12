@@ -5,11 +5,13 @@ import json
 import os
 import queue
 import threading
+import webbrowser
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import Any
 
+from bom_report import build_bom_report
 from receipt_organizer import process_receipts
 
 
@@ -43,6 +45,7 @@ class ReceiptOrganizerApp(tk.Tk):
         self.reset_index = tk.BooleanVar(value=False)
         self.force_pdf_images = tk.BooleanVar(value=False)
         self.no_image_optimize = tk.BooleanVar(value=False)
+        self.selected_only = False
 
         self._build_ui()
         self.after(100, self._drain_events)
@@ -84,7 +87,7 @@ class ReceiptOrganizerApp(tk.Tk):
 
         checks = ttk.Frame(self, padding=(12, 0, 12, 8))
         checks.grid(row=2, column=0, sticky="new")
-        checks.columnconfigure(8, weight=1)
+        checks.columnconfigure(10, weight=1)
         ttk.Checkbutton(checks, text="No copy", variable=self.no_copy).grid(row=0, column=0, padx=(0, 12))
         ttk.Checkbutton(checks, text="Reprocess", variable=self.reprocess).grid(row=0, column=1, padx=(0, 12))
         ttk.Checkbutton(checks, text="Reset index", variable=self.reset_index).grid(row=0, column=2, padx=(0, 12))
@@ -97,8 +100,12 @@ class ReceiptOrganizerApp(tk.Tk):
         self.start_button.grid(row=0, column=6, padx=6)
         self.stop_button = ttk.Button(checks, text="Stop", command=self._stop, state="disabled")
         self.stop_button.grid(row=0, column=7, padx=6)
+        self.selected_button = ttk.Button(checks, text="Rerun Selected", command=self._rerun_selected)
+        self.selected_button.grid(row=0, column=8, padx=6)
+        self.bom_button = ttk.Button(checks, text="Build BOM", command=self._build_bom)
+        self.bom_button.grid(row=0, column=9, padx=6)
         self.status = tk.StringVar(value="Ready")
-        ttk.Label(checks, textvariable=self.status).grid(row=0, column=8, sticky="e")
+        ttk.Label(checks, textvariable=self.status).grid(row=0, column=10, sticky="e")
 
         body = ttk.PanedWindow(self, orient=tk.VERTICAL)
         body.grid(row=3, column=0, sticky="nsew", padx=12, pady=(0, 12))
@@ -120,7 +127,7 @@ class ReceiptOrganizerApp(tk.Tk):
             "mode",
             "kb",
         )
-        self.table = ttk.Treeview(table_frame, columns=columns, show="tree headings", height=14)
+        self.table = ttk.Treeview(table_frame, columns=columns, show="tree headings", height=14, selectmode="extended")
         self.table.heading("#0", text="File")
         self.table.column("#0", width=250, minwidth=160, stretch=True)
         headings = {
@@ -196,20 +203,24 @@ class ReceiptOrganizerApp(tk.Tk):
         if selected:
             variable.set(selected)
 
-    def _start(self, dry_run: bool) -> None:
+    def _start(self, dry_run: bool, only_files: list[str] | None = None, force_reprocess: bool = False) -> None:
         if self.worker and self.worker.is_alive():
             return
 
         try:
-            args = self._make_args(dry_run)
+            args = self._make_args(dry_run, only_files=only_files, force_reprocess=force_reprocess)
         except ValueError as exc:
             messagebox.showerror("Invalid setting", str(exc))
             return
 
         self.stop_event.clear()
-        self._clear_run()
+        if not only_files:
+            self._clear_run()
         self._set_running(True)
-        self.status.set("Dry run..." if dry_run else "Processing...")
+        if only_files:
+            self.status.set(f"Rerunning {len(only_files)} selected receipt(s)...")
+        else:
+            self.status.set("Dry run..." if dry_run else "Processing...")
 
         def worker() -> None:
             code = 1
@@ -232,7 +243,45 @@ class ReceiptOrganizerApp(tk.Tk):
         self.status.set("Stopping after current receipt...")
         self._log("Stop requested. The current Ollama request has to finish before the run stops.")
 
-    def _make_args(self, dry_run: bool) -> argparse.Namespace:
+    def _rerun_selected(self) -> None:
+        selected = list(self.table.selection())
+        if not selected:
+            messagebox.showinfo("Receipt Organizer", "Select one or more receipts in the table first.")
+            return
+        self._start(dry_run=False, only_files=selected, force_reprocess=True)
+
+    def _build_bom(self) -> None:
+        try:
+            output_dir = Path(self.output_dir.get())
+            index_path = output_dir / "receipt_index.json"
+            html_path = output_dir / "bom.html"
+            csv_path = output_dir / "bom.csv"
+            summary = build_bom_report(
+                index_path=index_path,
+                html_path=html_path,
+                csv_path=csv_path,
+                project=self.project.get() or None,
+            )
+        except Exception as exc:
+            messagebox.showerror("BOM", str(exc))
+            return
+
+        self.status.set(f"BOM saved: {html_path}")
+        self._log(
+            f"BOM saved: {html_path} ({summary['receipt_count']} receipts, "
+            f"{summary['item_count']} items, total {summary['total_amount']:.2f})"
+        )
+        try:
+            webbrowser.open(html_path.resolve().as_uri())
+        except Exception:
+            pass
+
+    def _make_args(
+        self,
+        dry_run: bool,
+        only_files: list[str] | None = None,
+        force_reprocess: bool = False,
+    ) -> argparse.Namespace:
         return argparse.Namespace(
             input_dir=self.input_dir.get(),
             output_dir=self.output_dir.get(),
@@ -247,6 +296,8 @@ class ReceiptOrganizerApp(tk.Tk):
             model_retries=1,
             no_json_repair=False,
             limit=None,
+            only_file=only_files,
+            rerun_file=None,
             max_pdf_pages=4,
             max_pdf_text_pages=20,
             pdf_dpi=120,
@@ -257,8 +308,8 @@ class ReceiptOrganizerApp(tk.Tk):
             min_pdf_text_chars=60,
             force_pdf_images=self.force_pdf_images.get(),
             no_copy=self.no_copy.get(),
-            reprocess=self.reprocess.get(),
-            reset_index=self.reset_index.get(),
+            reprocess=self.reprocess.get() or force_reprocess,
+            reset_index=self.reset_index.get() and not only_files,
             dry_run=dry_run,
         )
 
@@ -292,6 +343,8 @@ class ReceiptOrganizerApp(tk.Tk):
         state = "disabled" if running else "normal"
         self.start_button.configure(state=state)
         self.dry_button.configure(state=state)
+        self.selected_button.configure(state=state)
+        self.bom_button.configure(state=state)
         self.stop_button.configure(state="normal" if running else "disabled")
 
     def _drain_events(self) -> None:

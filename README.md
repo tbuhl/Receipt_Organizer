@@ -42,6 +42,8 @@ GUI elements:
 - `Dry Run`: show which files are new, cached, stale, or previous errors without calling the model.
 - `Process`: start reading and categorizing receipts.
 - `Stop`: stop after the current model request finishes.
+- `Rerun Selected`: rerun only the selected rows in the result table. Use `Dry Run` first to populate the table, select one or more receipts, then press this button.
+- `Build BOM`: build `output/bom.html` and `output/bom.csv` from the persistent receipt index and open the HTML report.
 - Result table: live status, merchant, date, category, amount, currency, confidence, input mode, and sent image size.
 - `Gemma Prompt`: exact prompt sent to the local model for the selected receipt.
 - `Gemma Output`: raw model response for the selected receipt.
@@ -71,10 +73,28 @@ python receipt_organizer.py --input-dir receipts --project build-project --limit
 python receipt_organizer.py --input-dir receipts --project build-project --no-copy
 python receipt_organizer.py --input-dir receipts --project build-project --reprocess
 python receipt_organizer.py --input-dir receipts --project build-project --reset-index
+python receipt_organizer.py --input-dir receipts --project build-project --rerun-file receipt.pdf
 python receipt_organizer.py --input-dir receipts --project build-project --force-pdf-images
 ```
 
 `--reprocess` ignores old results for the run. `--reset-index` starts the cache over from empty.
+
+Use `--only-file` to process a specific file or `--rerun-file` to process a specific file and force it to run again. Repeat the option for multiple receipts.
+
+## Bill Of Materials
+
+Build a local HTML/CSV bill of materials from the persistent receipt index:
+
+```powershell
+python bom_report.py --index-file output/receipt_index.json --project build-project
+```
+
+Outputs:
+
+- `output/bom.html`: styled report with project totals, category summary, and material lines.
+- `output/bom.csv`: spreadsheet-friendly BOM line export.
+
+The BOM uses the index instead of only the latest run, so rerunning one corrected receipt updates the project report without rerunning every file.
 
 ## Categorization
 

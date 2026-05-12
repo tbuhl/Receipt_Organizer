@@ -385,6 +385,27 @@ def iter_receipt_files(input_dir: Path) -> list[Path]:
     )
 
 
+def filter_receipt_files(files: list[Path], input_dir: Path, only_files: list[str] | None) -> list[Path]:
+    if not only_files:
+        return files
+
+    resolved_input = input_dir.resolve()
+    selected: set[Path] = set()
+    selected_names: set[str] = set()
+    for value in only_files:
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            candidate = resolved_input / candidate
+        selected.add(candidate.resolve())
+        selected_names.add(Path(value).name.lower())
+
+    return [
+        path
+        for path in files
+        if path.resolve() in selected or path.name.lower() in selected_names
+    ]
+
+
 def prepare_receipt(path: Path, args: argparse.Namespace) -> PreparedReceipt:
     suffix = path.suffix.lower()
     if suffix in IMAGE_SUFFIXES:
@@ -1342,6 +1363,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disable a text-only repair call for malformed model JSON.",
     )
     parser.add_argument("--limit", type=int, default=None, help="Process only the first N files.")
+    parser.add_argument(
+        "--only-file",
+        action="append",
+        default=None,
+        help="Process only this file path or file name. Repeat for multiple receipts.",
+    )
+    parser.add_argument(
+        "--rerun-file",
+        action="append",
+        default=None,
+        help="Process only this file path or file name and force it to run again. Repeat for multiple receipts.",
+    )
     parser.add_argument("--max-pdf-pages", type=int, default=4, help="Maximum PDF pages to read/render.")
     parser.add_argument(
         "--max-pdf-text-pages",
@@ -1532,7 +1565,12 @@ def process_receipts(
         emit_event(on_event, "fatal", message=f"Input directory does not exist: {input_dir}")
         return 2, []
 
-    files = iter_receipt_files(input_dir)
+    only_files = list(args.only_file or [])
+    if args.rerun_file:
+        only_files.extend(args.rerun_file)
+        args.reprocess = True
+
+    files = filter_receipt_files(iter_receipt_files(input_dir), input_dir, only_files)
     if args.limit is not None:
         files = files[: args.limit]
 
