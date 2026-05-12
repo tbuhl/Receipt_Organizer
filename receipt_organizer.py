@@ -23,7 +23,7 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 PDF_SUFFIXES = {".pdf"}
 SUPPORTED_SUFFIXES = IMAGE_SUFFIXES | PDF_SUFFIXES
 INDEX_VERSION = 1
-CATEGORY_PROFILE = "danish-summerhouse-build-v5"
+CATEGORY_PROFILE = "danish-summerhouse-build-v6"
 CATEGORY_TREE = {
     "grund-fundament-kloak": {
         "jordarbejde",
@@ -785,15 +785,9 @@ def number_or_none(value: Any) -> float | None:
     if isinstance(value, int | float):
         return float(value)
     if isinstance(value, str):
-        cleaned = re.sub(r"[^0-9,.\-]", "", value.strip())
-        if not cleaned:
-            return None
-        if "," in cleaned and "." not in cleaned:
-            cleaned = cleaned.replace(",", ".")
-        try:
-            return float(cleaned)
-        except ValueError:
-            return None
+        parsed = parse_danish_amount(value)
+        if parsed is not None:
+            return parsed
     return None
 
 
@@ -814,7 +808,9 @@ def first_regex(pattern: str, text: str, flags: int = re.IGNORECASE | re.MULTILI
 def parse_danish_amount(value: str | None) -> float | None:
     if not value:
         return None
-    cleaned = re.sub(r"[^0-9,.\-]", "", value)
+    normalized = value.strip()
+    normalized = re.sub(r",\s*-\s*$", ",00", normalized)
+    cleaned = re.sub(r"[^0-9,.\-]", "", normalized)
     if not cleaned:
         return None
     if "," in cleaned:
@@ -871,7 +867,7 @@ def deterministic_receipt_from_text(text: str) -> dict[str, Any]:
     }
 
 
-AMOUNT_RE = r"((?:\d{1,3}(?:[. ]\d{3})+|\d+)[,.]\d{2})"
+AMOUNT_RE = r"((?:\d{1,3}(?:[. ]\d{3})+|\d+)(?:,\d{2}|,\s*-))"
 
 
 def detect_merchant(text: str) -> str | None:
@@ -1003,6 +999,7 @@ def categorize_text_heuristic(text: str) -> tuple[str, str]:
             ["billigfundament", "jackopor", "eps 80", "eps 150", "fundament"],
         ),
         ("grund-fundament-kloak", "armering", ["armeringsnet", "armering"]),
+        ("tag", "tagrender-nedloeb", ["plastmo", "tagrende", "tagrender", "nedløb", "nedloeb"]),
         ("vvs-bad-koekken", "roer-fittings", ["pex rør", "pex roer", "tigris", "ijoint", "overgangsnippel"]),
         ("grund-fundament-kloak", "kloak-afloeb", ["afløb", "afloeb", "kloak", "110mm", "muffe", "opføringsrør", "opfoeringsroer"]),
         ("varme-energi", "gulvvarme", ["gulvvarme", "danfoss icon", "aktuator"]),
