@@ -1,0 +1,31 @@
+__pycache__/
+.venv/
+output/
+organized/
+
+# Private/local receipt data. Keep real receipts outside Git.
+receipts/
+data/
+private/
+
+# Generated/local files
+*.log
+*.tmp
+.env
+.env.*
+
+# Receipt/media files are ignored by default to avoid accidental leaks.
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.tif
+*.tiff
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
